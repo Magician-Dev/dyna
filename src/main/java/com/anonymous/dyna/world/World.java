@@ -58,33 +58,35 @@ public class World {
     }
 
     public void createDefaultWorld() {
-        // Anchored baseplate: top surface at y = 9
-        add(box(0, -1, 0, 100, 20, 100, 0.2f, 0.35f, 0.2f, true));
+        // baseplate with studs on top only
+        Part base = box(0, -1, 0, 100, 20, 100, 0.2f, 0.35f, 0.2f, true);
+        base.setSurface(Surface.STUDS, Face.TOP);
+        add(base);
 
-        // Leaning tower: the top box hangs right at the edge and should tip off
-        add(box(0, 10.1f, -20, 4, 2, 4, 0.8f, 0.3f, 0.2f, true));
-        add(box(1.5f, 12.2f, -20, 4, 2, 4, 0.2f, 0.7f, 0.1f, true));
-        add(box(3.5f, 14.3f, -20, 4, 2, 4, 0.2f, 0.4f, 0.9f, true));
+        Part slab = box(0, 10.1f, -20, 4, 2, 4, 0.8f, 0.3f, 0.2f, false);
+        slab.setSurface(Surface.STUDS, Face.TOP, Face.BOTTOM);
+        add(slab);
 
-        // Balls that roll
+        Part cube = box(10, 12, 10, 4, 4, 4, 0.2f, 0.4f, 0.9f, false);
+        cube.setAllSurfaces(Surface.STUDS);
+        add(cube);
+
+        SpherePart ball = ball(10, 12, -10, 2f, 1f, 0f, 0f, false);
+        ball.setAllSurfaces(Surface.STUDS);
+        add(ball);
+
         add(ball(10, 12, -10, 2f, 1f, 0f, 0f, false));
         add(ball(16, 12, -10, 1f, 0f, 1f, 0f, false));
         add(ball(-10, 14, -10, 3f, 0f, 0f, 1f, false));
 
-        // An anchored ball: stays put no matter what
-        add(ball(-25, 12, 0, 2f, 0.7f, 0.7f, 0f, true));
-
-        // Anchored blade rotating about one END, like a helicopter rotor; it pushes whatever it hits
         Part blade = box(30, 11, 0, 20, 0.5f, 2, 0.9f, 0.9f, 0.1f, true);
-        blade.spin = new Spin(90f).axis(0, 1, 0).pivotAt(blade, -1, 0, 0);
+        blade.spin = new Spin(10f).axis(0, 1, 0).pivotAt(blade, -1, 0, 0);
         add(blade);
 
-// Unanchored paddle pinned in the world at its center, spinning on a vertical axle
-        Part paddle = box(-30, 14, 0, 12, 1, 3, 0.8f, 0.2f, 0.8f, false);
+        Part paddle = box(-30, 16, 0, 12, 1, 3, 0.8f, 0.2f, 0.8f, true);
         paddle.spin = new Spin(-120f).axis(0, 0, 1);
         add(paddle);
 
-// Anchored platform spinning about a corner
         Part plat = box(0, 10, 25, 8, 1, 8, 0.2f, 0.6f, 0.9f, true);
         plat.spin = new Spin(45f).pivotAt(plat, -1, -1, -1);
         add(plat);
@@ -224,7 +226,7 @@ public class World {
         for (PartAbstract p : parts) {
             if (!p.spin.enabled || p.body == null) continue;
             if (p.anchored) advanceSpinKinematic(p, dt);
-            else driveSpinDynamic(p);
+            else driveSpinDynamic(p, dt);
         }
 
         dynamicsWorld.stepSimulation(dt, 10, FIXED_STEP);
@@ -273,19 +275,32 @@ public class World {
         p.body.getMotionState().setWorldTransform(t);  // Bullet derives the body's velocity from this change
     }
 
-    /** Unanchored spinner: keep the hinge motor (or the free angular velocity) at the current speed. */
-    private void driveSpinDynamic(PartAbstract p) {
+    /** Unanchored spinner: a torque-limited motor, so contacts can still stop it. */
+    private void driveSpinDynamic(PartAbstract p, float dt) {
         Spin s = p.spin;
-        float rad = (float) Math.toRadians(s.speed);
+        float target = (float) Math.toRadians(s.speed);
+        float mass = p.getMass();
         p.body.activate();
 
         if (p.hinge != null) {
-            p.hinge.enableAngularMotor(true, rad, s.strength * p.getMass());
+            // Bullet's limit is an impulse PER SOLVER STEP, so torque * fixed step
+            p.hinge.enableAngularMotor(true, target, s.strength * mass * FIXED_STEP);
         } else {
+            // free spinner: push the angular velocity toward the target, but never harder than the limit
+            Vector3f axis = new Vector3f();
+            s.getAxis(axis);
+
             Vector3f w = new Vector3f();
-            s.getAxis(w);
-            w.scale(rad);
-            p.body.setAngularVelocity(w);
+            p.body.getAngularVelocity(w);
+            float current = w.dot(axis);
+
+            float r = Math.max(p.width, Math.max(p.height, p.depth)) / 2f;
+            float wanted = (target - current) * mass * r * r;   // rough angular impulse needed
+            float max = s.strength * mass * dt;
+            wanted = Math.max(-max, Math.min(max, wanted));
+
+            axis.scale(wanted);
+            p.body.applyTorqueImpulse(axis);
         }
     }
 

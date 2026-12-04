@@ -21,8 +21,8 @@ public class Main {
     private long window;
     private static boolean mouseGrabbed = true;
 
-    public static int windowWidth = 800;
-    public static int windowHeight = 600;
+    public static int windowWidth = 1024;
+    public static int windowHeight = 768;
 
     private double lastFrame;
 
@@ -40,9 +40,6 @@ public class Main {
     }
 
     private void init(){
-        renderer = new Renderer();
-        player = new Player();
-        world = new World();
 
         GLFWErrorCallback.createPrint(System.err).set();
 

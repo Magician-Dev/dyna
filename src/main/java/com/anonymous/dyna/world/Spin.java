@@ -20,7 +20,7 @@ public class Spin {
     public boolean pinned = true;
 
     /** Unanchored+pinned parts: how hard the motor pushes (higher = harder to slow by collisions). */
-    public float strength = 10000f;
+    public float strength = 400f;
 
     /** Filled in by World when the body is built. Don't set by hand. */
     public float worldPivotX, worldPivotY, worldPivotZ;

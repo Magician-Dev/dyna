@@ -4,6 +4,7 @@ import com.bulletphysics.collision.shapes.CollisionShape;
 import com.bulletphysics.dynamics.RigidBody;
 import com.bulletphysics.dynamics.constraintsolver.HingeConstraint;
 import com.bulletphysics.linearmath.Transform;
+import java.util.Arrays;
 
 import javax.vecmath.Matrix3f;
 
@@ -65,5 +66,29 @@ public abstract class PartAbstract {
         rotation[0] = m.m00; rotation[1] = m.m10; rotation[2]  = m.m20;
         rotation[4] = m.m01; rotation[5] = m.m11; rotation[6]  = m.m21;
         rotation[8] = m.m02; rotation[9] = m.m12; rotation[10] = m.m22;
+    }
+
+    /** One surface per face, indexed by Face.ordinal(). Everything is PLAIN by default. */
+    public final Surface[] surfaces = new Surface[Face.values().length];
+    { Arrays.fill(surfaces, Surface.PLAIN); }
+
+    /** Sets the surface on the given faces. Returns this for chaining. */
+    public PartAbstract setSurface(Surface s, Face... faces) {
+        for (Face f : faces) surfaces[f.ordinal()] = s;
+        return this;
+    }
+
+    public PartAbstract setAllSurfaces(Surface s) {
+        Arrays.fill(surfaces, s);
+        return this;
+    }
+
+    public Surface getSurface(Face f) {
+        return surfaces[f.ordinal()];
+    }
+
+    public boolean hasSurface(Surface s) {
+        for (Surface x : surfaces) if (x == s) return true;
+        return false;
     }
 }
