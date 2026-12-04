@@ -5,6 +5,7 @@ import com.anonymous.dyna.gfx.BoxRenderer;
 import com.anonymous.dyna.gfx.Skybox;
 import com.anonymous.dyna.gfx.SphereRenderer;
 import com.anonymous.dyna.gfx.TextureLoader;
+import com.anonymous.dyna.sound.AudioManager;
 import com.bulletphysics.collision.broadphase.DbvtBroadphase;
 import com.bulletphysics.collision.broadphase.Dispatcher;
 import com.bulletphysics.collision.dispatch.CollisionDispatcher;
@@ -55,6 +56,10 @@ public class World {
                 dispatcher, new DbvtBroadphase(), new SequentialImpulseConstraintSolver(), config);
         dynamicsWorld.setGravity(new Vector3f(0, -GRAVITY, 0));
         dynamicsWorld.getSolverInfo().numIterations = 80; // more iterations = steadier stacks
+    }
+
+    public DiscreteDynamicsWorld getPhysicsWorld(){
+        return this.dynamicsWorld;
     }
 
     public void createDefaultWorld() {
@@ -145,7 +150,7 @@ public class World {
         createBody(p);
     }
 
-    private void destroyBody(PartAbstract p) {
+    public void destroyBody(PartAbstract p) {
         if (p.hinge != null) {
             dynamicsWorld.removeConstraint(p.hinge);
             p.hinge = null;
@@ -154,6 +159,14 @@ public class World {
             dynamicsWorld.removeRigidBody(p.body);
             p.body = null;
         }
+    }
+
+    public void remove(PartAbstract p){
+        destroyBody(p);
+
+        if(!parts.contains(p)) return;
+
+        parts.remove(p);
     }
 
     private void createBody(PartAbstract p) {
@@ -376,6 +389,8 @@ public class World {
             playerBody.getCenterOfMassTransform(t);
             blast(playerBody, 1f / playerBody.getInvMass(), t.origin.x, t.origin.y, t.origin.z, 0f, ex, ey, ez, radius, deltaV);
         }
+
+        AudioManager.collideSound.play();
     }
 
     private void blast(RigidBody b, float mass, float cx, float cy, float cz, float spinRadius, float ex, float ey, float ez, float radius, float deltaV) {
@@ -421,6 +436,12 @@ public class World {
         skybox.render(Main.player.camera.x, Main.player.camera.y, Main.player.camera.z);
 
         for (PartAbstract p : parts) {
+
+            /*if(p.y < -100){
+                remove(p);
+                return;
+            }*/
+
             glPushMatrix();
             // rotate about the part's own center; the renderers still draw at world coordinates
             glTranslatef(p.x, p.y, p.z);

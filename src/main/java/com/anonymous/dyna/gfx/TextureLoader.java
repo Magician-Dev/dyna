@@ -49,7 +49,6 @@ public class TextureLoader {
         int width = image.getWidth();
         int height = image.getHeight();
 
-// Gray textures darken whatever they're multiplied with. Normalize to the average brightness once, here.
         float scale = 1f;
         if (tiled) {
             double sum = 0;

@@ -1,10 +1,18 @@
 package com.anonymous.dyna;
 
+import com.anonymous.dyna.gfx.TextureLoader;
+import com.anonymous.dyna.inventory.BazookaItem;
+import com.anonymous.dyna.inventory.Item;
+import com.anonymous.dyna.world.BazookaMissile;
+import com.anonymous.dyna.world.Bomb;
 import com.anonymous.dyna.world.World;
 import com.bulletphysics.dynamics.RigidBody;
 import com.bulletphysics.linearmath.Transform;
+import org.lwjgl.opengl.GL11;
 
 import javax.vecmath.Vector3f;
+
+import java.util.ArrayList;
 
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -28,7 +36,12 @@ public class Player {
     private static final float JUMP_SPEED = 55f;
     private static final float MAX_FALL_SPEED = 50f;
 
-    private RigidBody body;
+    private Bomb bomb;
+    private BazookaMissile bm;
+
+    public ArrayList<Item> items = new ArrayList<>();
+
+    public RigidBody body;
     private float spawnX, spawnY, spawnZ;
     private float controlLock;       // seconds of no steering after being blasted
     private boolean wasSpacePressed;
@@ -41,6 +54,8 @@ public class Player {
         this.camera = new Camera();
         spawnX = x; spawnY = y; spawnZ = z;
         this.x = x; this.y = y; this.z = z;
+
+        items.add(new BazookaItem(0));
     }
 
     public Player() {
@@ -50,6 +65,28 @@ public class Player {
     public void init() {
         camera.setupProjection(Main.windowWidth, Main.windowHeight);
         body = Main.world.createPlayerBody(spawnX, spawnY, spawnZ, RADIUS, CYLINDER, MASS);
+    }
+
+    public void addBomb(){
+        if(bomb == null) {
+            bomb = new Bomb(x, y, z, 60, camera.pitch, camera.yaw, Main.world);
+        }
+    }
+
+    public void addMissile(){
+        if(bm == null){
+            float yawRad = (float) Math.toRadians(camera.yaw);
+            float pitchRad = (float) Math.toRadians(camera.pitch);
+            float dx = (float) (Math.cos(pitchRad) * Math.sin(yawRad));
+            float dy = (float) -Math.sin(pitchRad);
+            float dz = (float) (-Math.cos(pitchRad) * Math.cos(yawRad));
+
+            float spawnX = x + dx * 3;
+            float spawnY = y + height * 0.75f + dy * 3;
+            float spawnZ = z + dz * 3;
+
+            bm = new BazookaMissile(spawnX, spawnY, spawnZ, dx, dy, dz, 40);
+        }
     }
 
     public void mouseMove(double mouseX, double mouseY) {
@@ -122,6 +159,30 @@ public class Player {
 
         body.setLinearVelocity(vel);
         body.activate();
+
+        if(bomb != null) {
+            bomb.update();
+        }
+
+        if(bomb != null){
+            if(!bomb.alive) {
+                bomb = null;
+            }
+        }
+
+        if(bm != null) {
+            bm.update(deltaTime);
+        }
+
+        if(bm != null){
+            if(!bm.alive) {
+                bm = null;
+            }
+        }
+
+        for(Item i : items){
+            i.update();
+        }
     }
 
     /** Physics -> position and camera. Call after world.step(). */
@@ -160,7 +221,111 @@ public class Player {
         if (Math.sqrt(dx * dx + dy * dy + dz * dz) < radius) controlLock = 0.5f; // no steering mid-air
     }
 
+    public void drawRect(float x, float y, float width, float height, float r, float g, float b, float a) {
+        GL11.glColor4f(r, g, b, a);
+
+        GL11.glBegin(GL11.GL_QUADS);
+
+        GL11.glVertex2f(x, y);
+        GL11.glVertex2f(x + width, y);
+        GL11.glVertex2f(x + width, y + height);
+        GL11.glVertex2f(x, y + height);
+
+        GL11.glEnd();
+    }
+
+    public void drawBorder(float x, float y, float width, float height, float r, float g, float b) {
+        GL11.glColor3f(r, g, b);
+        GL11.glLineWidth(2);
+
+        GL11.glBegin(GL11.GL_LINE_LOOP);
+
+        GL11.glVertex2f(x, y);
+        GL11.glVertex2f(x + width, y);
+        GL11.glVertex2f(x + width, y + height);
+        GL11.glVertex2f(x, y + height);
+
+        GL11.glEnd();
+    }
+
+    public void drawTexture(int texture, float x, float y, float width, float height) {
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+
+        GL11.glColor4f(1, 1, 1, 1);
+
+        GL11.glBegin(GL11.GL_QUADS);
+
+        GL11.glTexCoord2f(0, 0);
+        GL11.glVertex2f(x, y);
+
+        GL11.glTexCoord2f(1, 0);
+        GL11.glVertex2f(x + width, y);
+
+        GL11.glTexCoord2f(1, 1);
+        GL11.glVertex2f(x + width, y + height);
+
+        GL11.glTexCoord2f(0, 1);
+        GL11.glVertex2f(x, y + height);
+
+        GL11.glEnd();
+
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+    }
+
+    public void drawGUI() {
+
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+
+        GL11.glMatrixMode(GL11.GL_PROJECTION);
+        GL11.glPushMatrix();
+
+        GL11.glLoadIdentity();
+        GL11.glOrtho(0, Main.windowWidth, Main.windowHeight, 0, -1, 1);
+
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        GL11.glPushMatrix();
+        GL11.glLoadIdentity();
+
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDisable(GL11.GL_CULL_FACE);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+        float slotSize = 80f;
+        float spacing = 8f;
+
+        float totalWidth = items.size() * slotSize + Math.max(0, items.size() - 1) * spacing;
+        float startX = (Main.windowWidth - totalWidth) / 2f;
+        float y = Main.windowHeight - slotSize - 20f;
+
+        for (int i = 0; i < items.size(); i++) {
+            float x = startX + i * (slotSize + spacing);
+
+            if(!items.get(i).selected) {
+                drawRect(x, y, slotSize, slotSize, 0.15f, 0.15f, 0.15f, 0.3f);
+            }else{
+                drawRect(x, y, slotSize, slotSize, 0.15f, 0.15f, 0.65f, 0.3f);
+            }
+            drawBorder(x, y, slotSize, slotSize, 0.8f, 0.8f, 0.8f);
+            drawTexture(TextureLoader.loadTexture(items.get(i).iconPath),
+                    x, y, slotSize, slotSize);
+        }
+
+        GL11.glPopMatrix();
+
+        GL11.glMatrixMode(GL11.GL_PROJECTION);
+        GL11.glPopMatrix();
+
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+
+        GL11.glPopAttrib();
+    }
+
     public void render() {
         camera.apply();
+        drawGUI();
     }
 }

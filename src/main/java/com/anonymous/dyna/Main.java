@@ -1,9 +1,14 @@
 package com.anonymous.dyna;
 
 import com.anonymous.dyna.gfx.Renderer;
+import com.anonymous.dyna.sound.AudioManager;
 import com.anonymous.dyna.world.World;
 import org.lwjgl.*;
 import org.lwjgl.glfw.*;
+import org.lwjgl.openal.AL;
+import org.lwjgl.openal.ALC;
+import org.lwjgl.openal.ALCCapabilities;
+import org.lwjgl.openal.ALCapabilities;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.*;
 
@@ -14,15 +19,19 @@ import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.system.MemoryStack.*;
 import static org.lwjgl.system.MemoryUtil.*;
 
+import static org.lwjgl.openal.ALC11.*;
+
 public class Main {
     public static World world;
     public static Player player;
     private Renderer renderer;
-    private long window;
+    public static long window;
     private static boolean mouseGrabbed = true;
 
     public static int windowWidth = 1024;
     public static int windowHeight = 768;
+
+    public long audioContext, audioDevice;
 
     private double lastFrame;
 
@@ -34,6 +43,9 @@ public class Main {
 
         glfwFreeCallbacks(window);
         glfwDestroyWindow(window);
+
+        alcDestroyContext(audioContext);
+        alcCloseDevice(audioDevice);
 
         glfwTerminate();
         glfwSetErrorCallback(null).free();
@@ -65,7 +77,7 @@ public class Main {
                 glfwSetWindowShouldClose(window, true);
             }
             if (key == GLFW_KEY_E && action == GLFW_PRESS) {
-                player.testExplosion();
+                player.addMissile();
             }
         });
 
@@ -106,6 +118,22 @@ public class Main {
         lastFrame = glfwGetTime();
 
         glfwShowWindow(window);
+
+        String defaultDeviceName = alcGetString(0, ALC_DEFAULT_DEVICE_SPECIFIER);
+        audioDevice = alcOpenDevice(defaultDeviceName);
+
+        int[] attributes = {0};
+        audioContext = alcCreateContext(audioDevice, attributes);
+        alcMakeContextCurrent(audioContext);
+
+        ALCCapabilities alcCapabilities = ALC.createCapabilities(audioDevice);
+        ALCapabilities alCapabilities = AL.createCapabilities(alcCapabilities);
+
+        if(!alCapabilities.OpenAL10 && !alCapabilities.OpenAL11){
+            assert false : "Audio library not supported";
+        }
+
+        AudioManager.init();
     }
 
     private void loop() {
@@ -116,12 +144,13 @@ public class Main {
             float deltaTime = (float) (currentFrame - lastFrame);
             lastFrame = currentFrame;
 
-            player.update(window, deltaTime);   // input -> velocity
-            Main.world.step(deltaTime);         // physics
-            player.syncFromPhysics();           // position + camera after physics
+            player.update(window, deltaTime);
+            Main.world.step(deltaTime);
+            player.syncFromPhysics();
             renderer.beginFrame();
-            player.render();
+            player.camera.apply();
             world.render();
+            player.drawGUI();
 
             glfwSwapBuffers(window);
         }
