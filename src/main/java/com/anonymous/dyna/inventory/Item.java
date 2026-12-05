@@ -19,7 +19,7 @@ public abstract class Item {
     }
 
     public void update(ArrayList<Item> items){
-        boolean space = glfwGetKey(Main.window, id + 48) == GLFW_PRESS;
+        boolean space = glfwGetKey(Main.window, id + 49) == GLFW_PRESS;
 
         if(space){
             for(Item i : items){

@@ -141,6 +141,9 @@ public class Main {
             if(key == GLFW_KEY_F11 && action == GLFW_RELEASE){
                 toggleFullscreen();
             }
+            if (key == GLFW_KEY_F && action == GLFW_PRESS) {
+                player.togglePin();
+            }
         });
 
         glfwSetCursorPosCallback(window, (window, xpos, ypos) -> {

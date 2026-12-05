@@ -4,9 +4,7 @@ import com.anonymous.dyna.gfx.TextureLoader;
 import com.anonymous.dyna.inventory.BazookaItem;
 import com.anonymous.dyna.inventory.BombItem;
 import com.anonymous.dyna.inventory.Item;
-import com.anonymous.dyna.world.BazookaMissile;
-import com.anonymous.dyna.world.Bomb;
-import com.anonymous.dyna.world.World;
+import com.anonymous.dyna.world.*;
 import com.bulletphysics.dynamics.RigidBody;
 import com.bulletphysics.linearmath.Transform;
 import org.lwjgl.opengl.GL11;
@@ -14,6 +12,7 @@ import org.lwjgl.opengl.GL11;
 import javax.vecmath.Vector3f;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -37,19 +36,28 @@ public class Player {
     private static final float JUMP_SPEED = 55f;
     private static final float MAX_FALL_SPEED = 50f;
 
+    /** Max horizontal acceleration the feet can get from the ground (studs/s^2). Lower = easier to be flung off. */
+    private static final float TRACTION = 200f;
+    /** How fast you can steer in the air. Only ever speeds you up toward the input. */
+    private static final float AIR_ACCEL = 120f;
+
+    public RigidBody body;
+    private float spawnX, spawnY, spawnZ;
+    private float controlLock;
+    private boolean wasSpacePressed;
+
+    private final Vector3f vel = new Vector3f();
+    private final Transform tr = new Transform();
+
     private Bomb bomb;
     private BazookaMissile bm;
 
     public ArrayList<Item> items = new ArrayList<>();
 
-    public RigidBody body;
-    private float spawnX, spawnY, spawnZ;
-    private float controlLock;       // seconds of no steering after being blasted
-    private boolean wasSpacePressed;
-
-    private final Vector3f vel = new Vector3f();
     private final Vector3f tmp = new Vector3f();
-    private final Transform tr = new Transform();
+
+    public PartAbstract head, torso, leftArm, rightArm, leftLeg, rightLeg;
+    private final List<PartAbstract> bodyParts = new ArrayList<>();
 
     public Player(float x, float y, float z) {
         this.camera = new Camera();
@@ -67,6 +75,70 @@ public class Player {
     public void init() {
         camera.setupProjection(Main.windowWidth, Main.windowHeight);
         body = Main.world.createPlayerBody(spawnX, spawnY, spawnZ, RADIUS, CYLINDER, MASS);
+        buildBodyParts();
+    }
+
+    private void buildBodyParts() {
+        float[] yellow = {0.97f, 0.8f, 0.1f};
+        float[] green = {0.15f, 0.6f, 0.25f};
+        float[] blue = {0.15f, 0.3f, 0.8f};
+
+        SpherePart h = new SpherePart(0.5f);
+        color(h, yellow);
+        head = register(h);
+
+        torso = register(box(2, 2, 1, green));
+        leftArm = register(box(1, 2, 1, yellow));
+        rightArm = register(box(1, 2, 1, yellow));
+        leftLeg = register(box(1, 2, 1, blue));
+        rightLeg = register(box(1, 2, 1, blue));
+    }
+
+    private Part box(float w, float h, float d, float[] rgb) {
+        Part p = new Part();
+        p.width = w; p.height = h; p.depth = d;
+        color(p, rgb);
+        return p;
+    }
+
+    private void color(PartAbstract p, float[] rgb) {
+        p.red = rgb[0]; p.green = rgb[1]; p.blue = rgb[2];
+    }
+
+    private <T extends PartAbstract> T register(T p) {
+        p.cosmetic = true;
+        p.anchored = true;
+        p.hiddenFromLocalCamera = firstPerson;
+        bodyParts.add(p);
+        Main.world.add(p);
+        return p;
+    }
+
+    private void placeParts() {
+        float yaw = (float) Math.toRadians(camera.yaw);
+        float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+
+        place(head, 0f, 4.5f, c, s);
+        place(torso, 0f, 3f, c, s);
+        place(leftArm, -1.5f, 3f, c, s);
+        place(rightArm, 1.5f, 3f, c, s);
+        place(leftLeg, -0.5f, 1f, c, s);
+        place(rightLeg, 0.5f, 1f, c, s);
+
+        for (PartAbstract p : bodyParts) p.hiddenFromLocalCamera = firstPerson;
+    }
+
+    private void place(PartAbstract p, float ox, float oy, float c, float s) {
+        p.x = x + c * ox;
+        p.y = y + oy;
+        p.z = z + s * ox;
+        // rotation about Y so the part's local -Z (its front) points where the camera looks
+        p.rotation[0] = c;  p.rotation[2] = s;
+        p.rotation[8] = -s; p.rotation[10] = c;
+    }
+
+    public void setFirstPerson(boolean firstPerson) {
+        this.firstPerson = firstPerson;
     }
 
     public void addBomb(){
@@ -113,54 +185,8 @@ public class Player {
 
     /** Input -> velocity. Call before world.step(). */
     public void update(long window, float deltaTime) {
-        deltaTime = Math.min(deltaTime, 0.05f);
-        controlLock = Math.max(0f, controlLock - deltaTime);
-
-        float yawRad = (float) Math.toRadians(camera.yaw);
-        float fx = (float) Math.sin(yawRad), fz = (float) -Math.cos(yawRad);
-        float rx = (float) Math.cos(yawRad), rz = (float) Math.sin(yawRad);
-
-        float mx = 0, mz = 0;
-        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) { mx += fx; mz += fz; }
-        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) { mx -= fx; mz -= fz; }
-        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) { mx += rx; mz += rz; }
-        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) { mx -= rx; mz -= rz; }
-        float len = (float) Math.sqrt(mx * mx + mz * mz);
-
-        World.Ground ground = Main.world.findGroundContact(body);
-
-        // whatever you're standing on carries you (falling box, rolling ball...)
-        float gvx = 0, gvz = 0;
-        if (ground.found && ground.other != null && ground.other.getInvMass() > 0f) {
-            ground.other.getLinearVelocity(tmp);
-            gvx = tmp.x;
-            gvz = tmp.z;
-        }
-
-        body.getLinearVelocity(vel);
-
-        if (controlLock <= 0f) {
-            if (len > 0f) {
-                vel.x = gvx + mx / len * SPEED;
-                vel.z = gvz + mz / len * SPEED;
-            } else if (ground.found && ground.normalY > 0.7f) {
-                // "friction": stop quickly relative to the ground, but only on walkable surfaces
-                float k = Math.min(1f, 15f * deltaTime);
-                vel.x += (gvx - vel.x) * k;
-                vel.z += (gvz - vel.z) * k;
-            }
-        }
-
-        boolean space = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
-        if (space && !wasSpacePressed && ground.found && ground.normalY > 0.5f) {
-            vel.y = JUMP_SPEED;
-        }
-        wasSpacePressed = space;
-
-        if (vel.y < -MAX_FALL_SPEED) vel.y = -MAX_FALL_SPEED;
-
-        body.setLinearVelocity(vel);
-        body.activate();
+        float dt = Math.min(deltaTime, 0.05f);
+        controlLock = Math.max(0f, controlLock - dt);
 
         if(bomb != null) {
             bomb.update();
@@ -185,6 +211,85 @@ public class Player {
         for(Item i : items){
             i.update(items);
         }
+
+        boolean space = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+        boolean jumpPressed = space && !wasSpacePressed;
+        wasSpacePressed = space;
+
+        // pinned to a part (seat / vehicle): the constraint moves you; jump lets go with the part's momentum
+        if (Main.world.isPlayerPinned()) {
+            if (jumpPressed) {
+                Main.world.unpinPlayer();
+                body.getLinearVelocity(vel);
+                vel.y += JUMP_SPEED;
+                body.setLinearVelocity(vel);
+            }
+            body.activate();
+            return;
+        }
+
+        float yawRad = (float) Math.toRadians(camera.yaw);
+        float fx = (float) Math.sin(yawRad), fz = (float) -Math.cos(yawRad);
+        float rx = (float) Math.cos(yawRad), rz = (float) Math.sin(yawRad);
+
+        float mx = 0, mz = 0;
+        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) { mx += fx; mz += fz; }
+        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) { mx -= fx; mz -= fz; }
+        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) { mx += rx; mz += rz; }
+        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) { mx -= rx; mz -= rz; }
+        float len = (float) Math.sqrt(mx * mx + mz * mz);
+        float dirX = len > 0f ? mx / len : 0f;
+        float dirZ = len > 0f ? mz / len : 0f;
+
+        World.Ground ground = Main.world.findGroundContact(body);
+        boolean onGround = ground.found;
+
+        // velocity of the exact spot under your feet (includes spin), zero if airborne
+        float gvx = onGround ? ground.velocity.x : 0f;
+        float gvz = onGround ? ground.velocity.z : 0f;
+
+        body.getLinearVelocity(vel);
+
+        if (controlLock <= 0f) {
+            if (onGround) {
+                // grip is limited: you match the ground's velocity (plus your walking) only as fast as TRACTION allows.
+                // Too fast a change (a fast spin, a sudden stop) and you slip, keeping your momentum.
+                if (len > 0f || ground.normalY > 0.7f) {
+                    float maxDv = TRACTION * ground.normalY * dt;
+                    approachHorizontal(gvx + dirX * SPEED, gvz + dirZ * SPEED, maxDv);
+                }
+            } else if (len > 0f) {
+                // air control only adds speed toward the input and never brakes launched momentum
+                float along = vel.x * dirX + vel.z * dirZ;
+                if (along < SPEED) {
+                    float add = Math.min(SPEED - along, AIR_ACCEL * dt);
+                    vel.x += dirX * add;
+                    vel.z += dirZ * add;
+                }
+            }
+        }
+
+        if (jumpPressed && onGround && ground.normalY > 0.5f) {
+            vel.y = JUMP_SPEED + Math.max(0f, ground.velocity.y);
+        }
+
+        if (vel.y < -MAX_FALL_SPEED) vel.y = -MAX_FALL_SPEED;
+
+        body.setLinearVelocity(vel);
+        body.activate();
+    }
+
+    private void approachHorizontal(float tx, float tz, float maxDv) {
+        float dx = tx - vel.x, dz = tz - vel.z;
+        float dist = (float) Math.sqrt(dx * dx + dz * dz);
+        if (dist <= maxDv || dist < 1e-5f) {
+            vel.x = tx;
+            vel.z = tz;
+        } else {
+            float k = maxDv / dist;
+            vel.x += dx * k;
+            vel.z += dz * k;
+        }
     }
 
     /** Physics -> position and camera. Call after world.step(). */
@@ -199,14 +304,36 @@ public class Player {
         camera.x = x;
         camera.y = y + height;
         camera.z = z;
+
+        placeParts();
     }
 
     private void respawn() {
+        Main.world.unpinPlayer();
         tr.setIdentity();
         tr.origin.set(spawnX, spawnY + height / 2f, spawnZ);
         body.setCenterOfMassTransform(tr);
         body.getMotionState().setWorldTransform(tr);
         body.setLinearVelocity(new Vector3f(0, 0, 0));
+    }
+
+    public boolean pinTo(PartAbstract part) {
+        return Main.world.pinPlayerTo(part);
+    }
+
+    public void unpin() {
+        Main.world.unpinPlayer();
+    }
+
+    /** Test helper: pins you to whatever you're standing on, or lets go. */
+    public void togglePin() {
+        if (Main.world.isPlayerPinned()) {
+            Main.world.unpinPlayer();
+            return;
+        }
+        World.Ground g = Main.world.findGroundContact(body);
+        PartAbstract target = Main.world.partOfBody(g.other);
+        if (g.found && target != null) Main.world.pinPlayerTo(target);
     }
 
     /** Test explosion: press E to blow up a point 10 studs ahead, at your feet. */
@@ -215,12 +342,12 @@ public class Player {
         float ex = x + (float) Math.sin(yawRad) * 10f;
         float ez = z - (float) Math.cos(yawRad) * 10f;
         float ey = y - 1f;
-        final float radius = 30f, deltaV = 120f;
+        final float radius = 30f, deltaV = 60f;
 
         Main.world.applyExplosion(ex, ey, ez, radius, deltaV);
 
         float dx = x - ex, dy = y - ey, dz = z - ez;
-        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < radius) controlLock = 0.5f; // no steering mid-air
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < radius) controlLock = 0.5f;
     }
 
     public void drawRect(float x, float y, float width, float height, float r, float g, float b, float a) {
@@ -275,6 +402,12 @@ public class Player {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
     }
 
+    private final java.util.Map<String, Integer> iconCache = new java.util.HashMap<>();
+
+    private int icon(String path) {
+        return iconCache.computeIfAbsent(path, TextureLoader::loadTexture);
+    }
+
     public void drawGUI() {
 
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -312,7 +445,7 @@ public class Player {
                 drawRect(x, y, slotSize, slotSize, 0.15f, 0.15f, 0.65f, 0.3f);
             }
             drawBorder(x, y, slotSize, slotSize, 0.8f, 0.8f, 0.8f);
-            drawTexture(TextureLoader.loadTexture(items.get(i).iconPath),
+            drawTexture(icon(items.get(i).iconPath),
                     x, y, slotSize, slotSize);
         }
 
