@@ -16,6 +16,7 @@ import java.nio.*;
 
 import static org.lwjgl.glfw.Callbacks.*;
 import static org.lwjgl.glfw.GLFW.*;
+import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.system.MemoryStack.*;
 import static org.lwjgl.system.MemoryUtil.*;
 
@@ -28,10 +29,16 @@ public class Main {
     public static long window;
     private static boolean mouseGrabbed = true;
 
+    private int windowedX = 0;
+    private int windowedY = 0;
+    private int windowedWidth = 1024;
+    private int windowedHeight = 768;
     public static int windowWidth = 1024;
     public static int windowHeight = 768;
 
     public long audioContext, audioDevice;
+
+    private boolean fullscreen;
 
     private double lastFrame;
 
@@ -49,6 +56,58 @@ public class Main {
 
         glfwTerminate();
         glfwSetErrorCallback(null).free();
+    }
+
+    private void updateViewport(int width, int height) {
+
+        float targetAspect = 4.0f / 3.0f;
+        float windowAspect = (float) width / height;
+
+        int viewportWidth;
+        int viewportHeight;
+
+        if (windowAspect > targetAspect) {
+            // Screen is wider than 4:3
+            viewportHeight = height;
+            viewportWidth = (int) (height * targetAspect);
+        } else {
+            // Screen is taller than 4:3
+            viewportWidth = width;
+            viewportHeight = (int) (width / targetAspect);
+        }
+
+        int x = (width - viewportWidth) / 2;
+        int y = (height - viewportHeight) / 2;
+
+        glViewport(x, y, viewportWidth, viewportHeight);
+    }
+
+    private void toggleFullscreen() {
+        long monitor = glfwGetPrimaryMonitor();
+
+        if (!fullscreen) {
+            try (MemoryStack stack = stackPush()) {
+                IntBuffer x = stack.mallocInt(1);
+                IntBuffer y = stack.mallocInt(1);
+                IntBuffer width = stack.mallocInt(1);
+                IntBuffer height = stack.mallocInt(1);
+
+                glfwGetWindowPos(window, x, y);
+                glfwGetWindowSize(window, width, height);
+
+                windowedX = x.get(0);
+                windowedY = y.get(0);
+                windowedWidth = width.get(0);
+                windowedHeight = height.get(0);
+            }
+            GLFWVidMode mode = glfwGetVideoMode(monitor);
+            glfwSetWindowMonitor(window, monitor, 0, 0, mode.width(), mode.height(), mode.refreshRate());
+            fullscreen = true;
+
+        }else{
+            glfwSetWindowMonitor(window, NULL, windowedX, windowedY, windowedWidth, windowedHeight, GLFW_DONT_CARE);
+            fullscreen = false;
+        }
     }
 
     private void init(){
@@ -76,8 +135,11 @@ public class Main {
             if(key == GLFW_KEY_ESCAPE && action == GLFW_RELEASE){
                 glfwSetWindowShouldClose(window, true);
             }
-            if (key == GLFW_KEY_E && action == GLFW_PRESS) {
-                player.addMissile();
+            if(key == GLFW_KEY_E && action == GLFW_PRESS) {
+                player.action();
+            }
+            if(key == GLFW_KEY_F11 && action == GLFW_RELEASE){
+                toggleFullscreen();
             }
         });
 
@@ -98,6 +160,11 @@ public class Main {
 
         glfwMakeContextCurrent(window);
         GL.createCapabilities();
+
+        glfwSetFramebufferSizeCallback(window, (win, width, height) -> {
+            updateViewport(width, height);
+        });
+
         glfwSwapInterval(1);
 
         if(mouseGrabbed) {

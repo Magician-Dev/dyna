@@ -2,6 +2,7 @@ package com.anonymous.dyna;
 
 import com.anonymous.dyna.gfx.TextureLoader;
 import com.anonymous.dyna.inventory.BazookaItem;
+import com.anonymous.dyna.inventory.BombItem;
 import com.anonymous.dyna.inventory.Item;
 import com.anonymous.dyna.world.BazookaMissile;
 import com.anonymous.dyna.world.Bomb;
@@ -56,6 +57,7 @@ public class Player {
         this.x = x; this.y = y; this.z = z;
 
         items.add(new BazookaItem(0));
+        items.add(new BombItem(1));
     }
 
     public Player() {
@@ -181,7 +183,7 @@ public class Player {
         }
 
         for(Item i : items){
-            i.update();
+            i.update(items);
         }
     }
 
@@ -322,6 +324,16 @@ public class Player {
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
 
         GL11.glPopAttrib();
+    }
+
+    public void action(){
+        for(Item i : items){
+            if(i instanceof BazookaItem && i.selected){
+                addMissile();
+            }else if(i instanceof BombItem && i.selected){
+                addBomb();
+            }
+        }
     }
 
     public void render() {

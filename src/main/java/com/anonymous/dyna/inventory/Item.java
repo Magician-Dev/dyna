@@ -4,6 +4,7 @@ import com.anonymous.dyna.Main;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
+import java.util.ArrayList;
 
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -17,9 +18,13 @@ public abstract class Item {
         this.id = id;
     }
 
-    public void update(){
+    public void update(ArrayList<Item> items){
         boolean space = glfwGetKey(Main.window, id + 48) == GLFW_PRESS;
+
         if(space){
+            for(Item i : items){
+                i.selected = false;
+            }
             selected = true;
         }
     }

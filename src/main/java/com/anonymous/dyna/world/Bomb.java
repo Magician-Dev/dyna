@@ -67,7 +67,7 @@ public class Bomb {
 
     public void explode(){
         float radius = 50;
-        float delta = 240;
+        float delta = 120;
         Main.world.applyExplosion(x, y, z, radius, delta);
         Main.world.remove(bombBody);
         alive = false;

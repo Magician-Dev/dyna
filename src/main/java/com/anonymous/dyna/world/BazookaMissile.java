@@ -19,8 +19,6 @@ public class BazookaMissile {
     private Part missile;
     private int updates;
 
-    private SphereShape collisionShape = new SphereShape(0.5f);
-
     public boolean alive = true;
 
     public BazookaMissile(float x, float y, float z, float dx, float dy, float dz, float speed){
@@ -44,13 +42,10 @@ public class BazookaMissile {
         missile.blue = 0.9F;
         missile.anchored = true;
 
-        Main.world.add(missile);
+        Main.world.parts.add(missile);
     }
 
-    private boolean checkCollision(
-            float oldX, float oldY, float oldZ,
-            float newX, float newY, float newZ
-    ) {
+    private boolean checkCollision(float oldX, float oldY, float oldZ, float newX, float newY, float newZ) {
         Vector3f direction = new Vector3f(
                 newX - oldX,
                 newY - oldY,
@@ -59,7 +54,6 @@ public class BazookaMissile {
 
         direction.normalize();
 
-        // Construct two perpendicular vectors.
         Vector3f right = new Vector3f();
         Vector3f up = new Vector3f();
 
@@ -75,12 +69,11 @@ public class BazookaMissile {
 
         float radius = 0.75f;
 
-        // Center ray.
         if (rayHits(oldX, oldY, oldZ, newX, newY, newZ)) {
             return true;
         }
 
-        // Rays distributed around the missile.
+
         for (int i = 0; i < 16; i++) {
             double angle = 2.0 * Math.PI * i / 16.0;
 
@@ -126,7 +119,6 @@ public class BazookaMissile {
             return false;
         }
 
-        // Ignore the player.
         return callback.collisionObject != Main.player.body;
     }
 
@@ -135,10 +127,7 @@ public class BazookaMissile {
 
         age += deltaTime;
 
-        int steps = Math.max(
-                1,
-                (int) Math.ceil(speed * deltaTime / 0.25f)
-        );
+        int steps = Math.max(1, (int) Math.ceil(speed * deltaTime / 0.25f));
 
         float stepTime = deltaTime / steps;
 

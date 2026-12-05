@@ -39,7 +39,7 @@ public class World {
     public static final float GRAVITY = 196.2f;          // studs/s^2
     private static final float FIXED_STEP = 1f / 120f;   // high gravity wants small steps
 
-    private final List<PartAbstract> parts = new ArrayList<>();
+    public final List<PartAbstract> parts = new ArrayList<>();
     private final DiscreteDynamicsWorld dynamicsWorld;
     private final Random random = new Random();
 
@@ -80,13 +80,16 @@ public class World {
         ball.setAllSurfaces(Surface.STUDS);
         add(ball);
 
+        for(int i = 0; i < 20; i++){
+            Part p = box(11, i, 14, 2, 1, 1, 1, 0, 0, false);
+            add(p);
+        }
+
         add(ball(10, 12, -10, 2f, 1f, 0f, 0f, false));
         add(ball(16, 12, -10, 1f, 0f, 1f, 0f, false));
         add(ball(-10, 14, -10, 3f, 0f, 0f, 1f, false));
 
-        Part blade = box(30, 11, 0, 20, 0.5f, 2, 0.9f, 0.9f, 0.1f, true);
-        blade.spin = new Spin(10f).axis(0, 1, 0).pivotAt(blade, -1, 0, 0);
-        add(blade);
+
 
         Part paddle = box(-30, 16, 0, 12, 1, 3, 0.8f, 0.2f, 0.8f, true);
         paddle.spin = new Spin(-120f).axis(0, 0, 1);
@@ -96,7 +99,6 @@ public class World {
         plat.spin = new Spin(45f).pivotAt(plat, -1, -1, -1);
         add(plat);
 
-        blade.spin.speed = 1200f;
     }
 
     private Part box(float x, float y, float z, float w, float h, float d,

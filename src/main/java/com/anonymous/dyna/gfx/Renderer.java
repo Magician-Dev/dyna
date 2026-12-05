@@ -21,7 +21,8 @@ public class Renderer {
 
         System.out.println("GPU: " + glGetString(GL_RENDERER)); //removal
 
-        glClearColor(105F / 255F, 180F / 255F, 255F / 255F, 1F);    //clear color
+        //glClearColor(105F / 255F, 180F / 255F, 255F / 255F, 1F);    //clear color
+        glClearColor(0, 0, 0, 0);
 
         glEnable(GL_DEPTH_TEST);    //properly sets the 3d drawing order
         glDepthFunc(GL_LEQUAL);     //makes it so the depth test passes if less than or equal
