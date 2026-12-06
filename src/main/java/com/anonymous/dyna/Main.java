@@ -10,8 +10,12 @@ import org.lwjgl.openal.ALC;
 import org.lwjgl.openal.ALCCapabilities;
 import org.lwjgl.openal.ALCapabilities;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.stb.STBImage;
+import org.lwjgl.stb.STBImageResize;
 import org.lwjgl.system.*;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.*;
 
 import static org.lwjgl.glfw.Callbacks.*;
@@ -35,6 +39,11 @@ public class Main {
     private int windowedHeight = 768;
     public static int windowWidth = 1024;
     public static int windowHeight = 768;
+
+    public static long defaultCursor;
+    public static long osCursor;
+    public static long crosshair;
+    public static long reloadingCrosshair;
 
     public long audioContext, audioDevice;
 
@@ -111,7 +120,6 @@ public class Main {
     }
 
     private void init(){
-
         GLFWErrorCallback.createPrint(System.err).set();
 
         if(!glfwInit()){
@@ -148,7 +156,14 @@ public class Main {
 
         glfwSetCursorPosCallback(window, (window, xpos, ypos) -> {
             player.mouseMove(xpos, ypos);
+
+            if(!player.rightMouseDown){
+                player.lastCx = xpos;
+                player.lastCy = ypos;
+            }
         });
+        glfwSetMouseButtonCallback(window, (win, button, action, mods) -> player.onMouseButton(button, action));
+        glfwSetScrollCallback(window, (win, xoff, yoff) -> player.onScroll((float) yoff));
 
         try ( MemoryStack stack = stackPush() ) {
             IntBuffer pWidth = stack.mallocInt(1);
@@ -175,6 +190,13 @@ public class Main {
         }else{
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
+
+        osCursor = glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
+        defaultCursor = loadCursor("defaultmouse.png");
+        crosshair = loadCursor("GunCursor.png");
+        reloadingCrosshair = loadCursor("GunWaitCursor.png");
+
+        glfwSetCursor(window, defaultCursor);
 
         renderer = new Renderer();
         player = new Player();
@@ -204,6 +226,52 @@ public class Main {
         }
 
         AudioManager.init();
+    }
+
+    public static long loadCursor(String path){
+        try (InputStream stream = Main.class.getResourceAsStream("/" + path)) {
+            if (stream == null){
+                throw new RuntimeException("Cursor resource not found: " + path);
+            }
+
+            byte[] bytes = stream.readAllBytes();
+
+            ByteBuffer buffer = BufferUtils.createByteBuffer(bytes.length);
+            buffer.put(bytes);
+            buffer.flip();
+
+            try (MemoryStack stack = stackPush()){
+                IntBuffer width = stack.mallocInt(1);
+                IntBuffer height = stack.mallocInt(1);
+                IntBuffer channels = stack.mallocInt(1);
+
+                ByteBuffer image = STBImage.stbi_load_from_memory(buffer, width, height, channels, 4);
+
+                if (image == null){
+                    throw new RuntimeException("Failed to decode cursor: " + STBImage.stbi_failure_reason());
+                }
+
+                float scale = 1.5f;
+
+                int originalWidth = width.get(0);
+                int originalHeight = height.get(0);
+
+                int newWidth = Math.round(originalWidth * scale);
+                int newHeight = Math.round(originalHeight * scale);
+
+                ByteBuffer resizedImage = BufferUtils.createByteBuffer(newWidth * newHeight * 4);
+                STBImageResize.stbir_resize_uint8_srgb(image, originalWidth, originalHeight, 0, resizedImage, newWidth, newHeight, 0, STBImage.STBI_rgb_alpha);
+
+                try{
+                    GLFWImage cursorImage = GLFWImage.malloc(stack).width(newWidth).height(newHeight).pixels(resizedImage);
+                    return glfwCreateCursor(cursorImage, 0, 0);
+                }finally{
+                    STBImage.stbi_image_free(image);
+                }
+            }
+        }catch (IOException e){
+            throw new RuntimeException("Failed to read cursor resource", e);
+        }
     }
 
     private void loop() {

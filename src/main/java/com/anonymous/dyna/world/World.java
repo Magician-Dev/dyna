@@ -25,6 +25,7 @@ import com.bulletphysics.dynamics.constraintsolver.Point2PointConstraint;
 import com.bulletphysics.dynamics.constraintsolver.SequentialImpulseConstraintSolver;
 import com.bulletphysics.linearmath.DefaultMotionState;
 import com.bulletphysics.linearmath.Transform;
+import com.bulletphysics.collision.dispatch.CollisionWorld;
 
 import javax.vecmath.AxisAngle4f;
 import javax.vecmath.Matrix3f;
@@ -721,6 +722,19 @@ public class World {
             g.other.getVelocityInLocalPoint(r, g.velocity);
         }
         return g;
+    }
+
+    /** Fraction (0..1) along from->to where the first solid thing is hit, or 1 if the path is clear. Ignores the player. */
+    public float castRay(Vector3f from, Vector3f to) {
+        CollisionWorld.ClosestRayResultCallback cb = new CollisionWorld.ClosestRayResultCallback(from, to) {
+            @Override
+            public float addSingleResult(CollisionWorld.LocalRayResult r, boolean normalInWorldSpace) {
+                if (r.collisionObject == playerBody) return 1f;   // never hit yourself
+                return super.addSingleResult(r, normalInWorldSpace);
+            }
+        };
+        dynamicsWorld.rayTest(from, to, cb);
+        return cb.hasHit() ? cb.closestHitFraction : 1f;
     }
 
     // -------------------------------------------------------------- explosions

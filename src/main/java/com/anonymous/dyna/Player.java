@@ -20,12 +20,18 @@ public class Player {
     public Camera camera;
     public float x, y, z;   // feet position
 
-    private boolean firstPerson = true;
+    public boolean firstPerson = true;
 
     private float mouseSensitivity = 0.15f;
     private double lastMouseX;
     private double lastMouseY;
     private boolean firstMouse = true;
+
+    public double lastCx, lastCy;
+    public boolean holdRCLastFrame = false;
+    public boolean exitingRCHeld = false;
+
+    public boolean holdingGun = false;
 
     private static final float RADIUS = 1f;
     private static final float CYLINDER = 3f;
@@ -45,6 +51,26 @@ public class Player {
     private float spawnX, spawnY, spawnZ;
     private float controlLock;
     private boolean wasSpacePressed;
+
+    private static final float MIN_DISTANCE = 2f;      // zoom in past this -> first person
+    private static final float MAX_DISTANCE = 40f;
+    private static final float ZOOM_FACTOR = 0.85f;    // distance multiplier per wheel notch
+    private static final float ZOOM_EASE = 14f;
+    private static final float CAM_RADIUS = 0.35f;     // how "wide" the camera is for wall checks
+    private static final float CAM_SKIN = 0.15f;
+    private static final float HIDE_DISTANCE = 1.2f;   // closer than this, hide the player's model
+    private static final float MIN_PITCH_3P = -40f;
+    private static final float MAX_PITCH_3P = 80f;
+    private static final float TURN_SPEED = 720f;      // deg/s the model turns toward its movement
+
+    private float desiredDistance = 12f;   // what the player asked for
+    private float zoomSmooth = 12f;        // eased version of it
+    private float camDistance = 12f;       // what the wall check allows right now
+    public boolean rightMouseDown;
+    private float bodyYaw;
+    private float lastDt = 0.016f;
+    private final Vector3f camFrom = new Vector3f();
+    private final Vector3f camTo = new Vector3f();
 
     private final Vector3f vel = new Vector3f();
     private final Transform tr = new Transform();
@@ -83,7 +109,7 @@ public class Player {
         float[] green = {0.15f, 0.6f, 0.25f};
         float[] blue = {0.15f, 0.3f, 0.8f};
 
-        SpherePart h = new SpherePart(0.5f);
+        SpherePart h = new SpherePart(0.8f);
         color(h, yellow);
         head = register(h);
 
@@ -115,17 +141,23 @@ public class Player {
     }
 
     private void placeParts() {
-        float yaw = (float) Math.toRadians(camera.yaw);
+        float yaw = (float) Math.toRadians(bodyYaw);
         float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
 
-        place(head, 0f, 4.5f, c, s);
+        place(head, 0f, 5.0f, c, s);
         place(torso, 0f, 3f, c, s);
         place(leftArm, -1.5f, 3f, c, s);
         place(rightArm, 1.5f, 3f, c, s);
         place(leftLeg, -0.5f, 1f, c, s);
         place(rightLeg, 0.5f, 1f, c, s);
 
-        for (PartAbstract p : bodyParts) p.hiddenFromLocalCamera = firstPerson;
+        boolean hide = firstPerson || camDistance < HIDE_DISTANCE;
+        for (PartAbstract p : bodyParts) p.hiddenFromLocalCamera = hide;
+    }
+
+    public void setFirstPerson(boolean firstPerson) {
+        if (firstPerson) enterFirstPerson();
+        else enterThirdPerson();
     }
 
     private void place(PartAbstract p, float ox, float oy, float c, float s) {
@@ -135,10 +167,6 @@ public class Player {
         // rotation about Y so the part's local -Z (its front) points where the camera looks
         p.rotation[0] = c;  p.rotation[2] = s;
         p.rotation[8] = -s; p.rotation[10] = c;
-    }
-
-    public void setFirstPerson(boolean firstPerson) {
-        this.firstPerson = firstPerson;
     }
 
     public void addBomb(){
@@ -176,16 +204,18 @@ public class Player {
         lastMouseX = mouseX;
         lastMouseY = mouseY;
 
-        if (!firstPerson) deltaY = -deltaY;
+        // third person: only drag the camera while right mouse is held
+        if (!firstPerson && !rightMouseDown) return;
 
         camera.yaw += deltaX * mouseSensitivity;
         camera.pitch += deltaY * mouseSensitivity;
-        camera.pitch = Math.clamp(camera.pitch, -89.0f, 89.0f);
+        camera.pitch = firstPerson ? Math.clamp(camera.pitch, -89.0f, 89.0f) : Math.clamp(camera.pitch, MIN_PITCH_3P, MAX_PITCH_3P);
     }
 
     /** Input -> velocity. Call before world.step(). */
     public void update(long window, float deltaTime) {
         float dt = Math.min(deltaTime, 0.05f);
+        lastDt = dt;
         controlLock = Math.max(0f, controlLock - dt);
 
         if(bomb != null) {
@@ -241,6 +271,14 @@ public class Player {
         float dirX = len > 0f ? mx / len : 0f;
         float dirZ = len > 0f ? mz / len : 0f;
 
+        if (!firstPerson && len > 0f) {
+            float target = (float) Math.toDegrees(Math.atan2(dirX, -dirZ));
+            float diff = target - bodyYaw;
+            diff -= 360f * (float) Math.floor((diff + 180f) / 360f);   // shortest way round
+            float maxTurn = TURN_SPEED * dt;
+            bodyYaw += Math.max(-maxTurn, Math.min(maxTurn, diff));
+        }
+
         World.Ground ground = Main.world.findGroundContact(body);
         boolean onGround = ground.found;
 
@@ -277,6 +315,45 @@ public class Player {
 
         body.setLinearVelocity(vel);
         body.activate();
+
+        if(holdRCLastFrame && !rightMouseDown){
+            exitingRCHeld = true;
+        }else{
+            exitingRCHeld = false;
+        }
+
+        holdRCLastFrame = rightMouseDown;
+
+        if(!this.rightMouseDown){
+            if(this.exitingRCHeld){
+                glfwSetCursorPos(window, this.lastCx, this.lastCy);
+            }
+        }
+
+        for(Item i : items){
+            if(i instanceof BazookaItem){
+                if(i.selected){
+                    holdingGun = true;
+                }else{
+                    holdingGun = false;
+                }
+            }
+        }
+
+        if(holdingGun){
+            boolean canShoot = false;
+            if(bm == null){
+                canShoot = true;
+            }
+
+            if(canShoot){
+                glfwSetCursor(Main.window, Main.crosshair);
+            }else{
+                glfwSetCursor(Main.window, Main.reloadingCrosshair);
+            }
+        }else{
+            glfwSetCursor(Main.window, Main.defaultCursor);
+        }
     }
 
     private void approachHorizontal(float tx, float tz, float maxDv) {
@@ -292,7 +369,6 @@ public class Player {
         }
     }
 
-    /** Physics -> position and camera. Call after world.step(). */
     public void syncFromPhysics() {
         body.getMotionState().getWorldTransform(tr);
         x = tr.origin.x;
@@ -301,11 +377,119 @@ public class Player {
 
         if (y < -100) respawn();
 
-        camera.x = x;
-        camera.y = y + height;
-        camera.z = z;
-
+        if (firstPerson) bodyYaw = camera.yaw;
+        updateCamera();
         placeParts();
+    }
+
+    // ------------------------------------------------------------ camera modes
+
+    public void onMouseButton(int button, int action) {
+        if (button != GLFW_MOUSE_BUTTON_RIGHT || firstPerson) return;
+        if (action == GLFW_PRESS) rightMouseDown = true;
+        else if (action == GLFW_RELEASE) rightMouseDown = false;
+        else return;
+        applyCursorMode();
+    }
+
+    public void onScroll(float yoffset) {
+        if (yoffset == 0f) return;
+
+        if (firstPerson) {
+            if (yoffset < 0f) {                     // scroll back: zoom out into third person
+                desiredDistance = MIN_DISTANCE + 1f;
+                zoomSmooth = camDistance = MIN_DISTANCE;
+                enterThirdPerson();
+            }
+            return;
+        }
+
+        // if a wall is holding the camera in, start zooming from where it actually is
+        if (yoffset > 0f && camDistance < desiredDistance) desiredDistance = camDistance;
+
+        desiredDistance *= (float) Math.pow(ZOOM_FACTOR, yoffset);
+
+        if (desiredDistance < MIN_DISTANCE) {       // zoomed in as far as it goes: first person
+            desiredDistance = MIN_DISTANCE + 1f;
+            enterFirstPerson();
+        } else {
+            desiredDistance = Math.min(desiredDistance, MAX_DISTANCE);
+        }
+    }
+
+    private void enterFirstPerson() {
+        firstPerson = true;
+        rightMouseDown = false;
+        camDistance = 0f;
+        bodyYaw = camera.yaw;
+        camera.pitch = Math.clamp(camera.pitch, -89.0f, 89.0f);
+        applyCursorMode();
+    }
+
+    private void enterThirdPerson() {
+        firstPerson = false;
+        camera.pitch = Math.clamp(camera.pitch, MIN_PITCH_3P, MAX_PITCH_3P);
+        rightMouseDown = glfwGetMouseButton(Main.window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+        applyCursorMode();
+    }
+
+    /** Captured while looking around (always in first person, while dragging in third), free otherwise. */
+    private void applyCursorMode() {
+        boolean captured = firstPerson || rightMouseDown;
+        glfwSetInputMode(Main.window, GLFW_CURSOR, captured && firstPerson && !holdingGun ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        firstMouse = true;
+    }
+
+    private void updateCamera() {
+        float fx = x, fy = y + height, fz = z;   // focus = eye height, so both modes line up
+
+        if (firstPerson) {
+            camera.x = fx; camera.y = fy; camera.z = fz;
+            camDistance = 0f;
+            return;
+        }
+
+        float yawRad = (float) Math.toRadians(camera.yaw);
+        float pitchRad = (float) Math.toRadians(camera.pitch);
+        float cp = (float) Math.cos(pitchRad), sp = (float) Math.sin(pitchRad);
+        float cy = (float) Math.cos(yawRad), sy = (float) Math.sin(yawRad);
+
+        // view direction, right and up, in the same convention as Camera.apply()
+        float dx = cp * sy, dy = -sp, dz = -cp * cy;
+        float rx = cy, rz = sy;
+        float ux = -sy * dy, uy = sy * dx - cy * dz, uz = cy * dy;
+
+        zoomSmooth += (desiredDistance - zoomSmooth) * Math.min(1f, ZOOM_EASE * lastDt);
+
+        // how far back can the camera go? Five rays give it some width.
+        float allowed = zoomSmooth;
+        camFrom.set(fx, fy, fz);
+        for (int i = 0; i < 5; i++) {
+            float ox = 0, oy = 0, oz = 0;
+            switch (i) {
+                case 1 -> { ox =  rx * CAM_RADIUS; oz =  rz * CAM_RADIUS; }
+                case 2 -> { ox = -rx * CAM_RADIUS; oz = -rz * CAM_RADIUS; }
+                case 3 -> { ox =  ux * CAM_RADIUS; oy =  uy * CAM_RADIUS; oz =  uz * CAM_RADIUS; }
+                case 4 -> { ox = -ux * CAM_RADIUS; oy = -uy * CAM_RADIUS; oz = -uz * CAM_RADIUS; }
+                default -> { }
+            }
+            camTo.set(fx - dx * zoomSmooth + ox, fy - dy * zoomSmooth + oy, fz - dz * zoomSmooth + oz);
+            float frac = Main.world.castRay(camFrom, camTo);
+            if (frac < 1f) allowed = Math.min(allowed, frac * (float) Math.sqrt(
+                    Math.pow(camTo.x - camFrom.x, 2) +
+                            Math.pow(camTo.y - camFrom.y, 2) +
+                            Math.pow(camTo.z - camFrom.z, 2)
+            ) - CAM_SKIN);
+        }
+        allowed = Math.max(0f, allowed);
+
+        // snap in instantly (never sit inside a wall), ease back out
+        if (allowed < camDistance) camDistance = allowed;
+        else camDistance += (allowed - camDistance) * Math.min(1f, ZOOM_EASE * lastDt);
+
+        camera.x = fx - dx * camDistance;
+        camera.y = fy - dy * camDistance;
+        camera.z = fz - dz * camDistance;
     }
 
     private void respawn() {
